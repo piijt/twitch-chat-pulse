@@ -172,6 +172,7 @@ export class Pulse {
       top: this.ranked(),
       commands: [...this.commands].sort((a, b) => b[1] - a[1]).slice(0, 12),
       emotes: this.topEmotes(now, 60_000, 8),
+      emotesAll: [...this.emoteTotals.values()].sort((a, b) => b.n - a.n),
       timeline,
       spikes: this.spikes
         .filter((s) => s.end >= first)

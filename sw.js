@@ -1,4 +1,4 @@
-const CACHE = "chat-pulse-v1";
+const CACHE = "chat-pulse-v2";
 const SHELL = [
   "./", "index.html", "style.css", "app.js", "irc.js", "pulse.js", "sim.js", "db.js",
   "favicon.svg", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png",

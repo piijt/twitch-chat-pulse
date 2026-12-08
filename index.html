@@ -92,7 +92,7 @@
 
       <div class="tl-row">
       <div class="card timeline-card">
-        <h2 class="label">Last 10 minutes · gold bars are spikes</h2>
+        <h2 class="label">Last 10 minutes · gold bars are spikes · click a bar to read it</h2>
         <div class="timeline-wrap">
           <canvas id="timeline"></canvas>
           <div id="spikes" class="spikes"></div>
@@ -116,7 +116,13 @@
           <ol id="leaders" class="rows"></ol>
         </div>
         <div class="card">
-          <h2 class="label">Emotes · last minute</h2>
+          <div class="card-head">
+            <h2 class="label">Emotes <span id="emote-count" class="muted"></span></h2>
+            <div class="seg" role="tablist" aria-label="Emote time range">
+              <button type="button" class="on" data-scope="session" role="tab" aria-selected="true">Session</button>
+              <button type="button" data-scope="minute" role="tab" aria-selected="false">Last minute</button>
+            </div>
+          </div>
           <ol id="emotes" class="rows emotes"></ol>
         </div>
       </div>
@@ -174,7 +180,8 @@
 
   <dialog id="all-dialog" class="dialog">
     <div class="dialog-head">
-      <h2 tabindex="-1">All chatters <span id="dlg-count" class="muted"></span></h2>
+      <h2 tabindex="-1">Chatters <span id="dlg-count" class="muted"></span></h2>
+      <span id="dlg-filter" class="filter-chip" hidden><span id="dlg-filter-label"></span><button id="dlg-filter-clear" type="button" aria-label="Show all chatters" title="Show all chatters">×</button></span>
       <input id="dlg-search" class="search small" placeholder="Search chatters…" autocomplete="off" spellcheck="false">
       <button id="dlg-close" class="btn" type="button">Close</button>
     </div>
@@ -184,6 +191,23 @@
         <tbody id="dlg-rows"></tbody>
       </table>
       <button id="dlg-more" class="btn more" type="button" hidden>Show more</button>
+    </div>
+  </dialog>
+
+  <dialog id="moment-dialog" class="dialog moment">
+    <div class="dialog-head">
+      <h2 tabindex="-1" autofocus>Messages <span id="mo-range" class="muted"></span></h2>
+      <span id="mo-spike" class="spike-tag" hidden>spike</span>
+      <div class="mo-nav">
+        <button id="mo-prev" class="icon-btn nav" type="button" aria-label="Previous 10 seconds" title="Previous 10 seconds (←)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+        <button id="mo-next" class="icon-btn nav" type="button" aria-label="Next 10 seconds" title="Next 10 seconds (→)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+      </div>
+      <button id="mo-close" class="btn" type="button">Close</button>
+    </div>
+    <div class="dialog-body mo-body">
+      <dl id="mo-summary" class="mo-summary"></dl>
+      <ul id="mo-events" class="events mo-events" hidden></ul>
+      <table class="mo-table"><tbody id="mo-rows"></tbody></table>
     </div>
   </dialog>
 

@@ -34,6 +34,7 @@ let activeViewer = null;
 let shownPlayer = null;
 let shownFeed = null;
 let shownEvents = null;
+let emoteScope = "session";
 let feedPaused = false;
 let lastSnap = null;
 let hoverX = null;
@@ -417,6 +418,7 @@ function drawTimeline() {
   g.font = "10px 'Fira Code', monospace";
   g.fillText(`${Math.round(tl.max)} / 10s`, 2, 10);
   const hi = hoverX === null ? -1 : Math.floor(hoverX / bw + f);
+  Object.assign(tl, { lastStart: start, lastF: f, lastBw: bw, lastSpikes: s.spikes.map((x) => ({ ...x, fromI: x.fromI - off, endI: x.endI - off })) });
   tl.shown.forEach((n, i) => {
     const x = x0(i) + bw;
     const width = Math.min(bw - 2, w - x - 1);
@@ -439,7 +441,7 @@ function renderTip(s, i, bw, f = 0) {
   const from = s.windowStart + i * BUCKET;
   const n = s.timeline[i];
   const spike = s.spikes.find((x) => i >= x.fromI && i <= x.endI);
-  tip.innerHTML = `<b>${fmt(n)} message${n === 1 ? "" : "s"}</b><span>${clock(from)} – ${clock(from + BUCKET)}</span>` +
+  tip.innerHTML = `<b>${fmt(n)} message${n === 1 ? "" : "s"}</b><span>${clock(from)} – ${clock(from + BUCKET)}</span>${n ? '<span class="tip-hint">click to read them</span>' : ""}` +
     (spike ? `<span class="tip-spike">spike${spike.emote ? `: ${img(spike.emote.id, spike.emote.name, "inline")} ${esc(spike.emote.name)}` : ""}</span>` : "");
   tip.style.left = `${Math.min(Math.max((i + 0.5 - f) * bw, 70), $("#timeline").clientWidth - 70)}px`;
   tip.hidden = false;
@@ -553,13 +555,14 @@ function renderChannel(now) {
   const rmax = Math.max(1, ...rows.map((r) => r[1]));
   const rtotal = s.unique || 1;
   const hist = $("#ret-hist");
-  if (hist.children.length !== rows.length) hist.innerHTML = rows.map(() => `<li><span class="rl"></span><span class="bar"><i></i></span><span class="n"></span></li>`).join("");
+  if (hist.children.length !== rows.length) hist.innerHTML = rows.map((_, i) => `<li data-ret="${i - 1}" tabindex="0" role="button"><span class="rl"></span><span class="bar"><i></i></span><span class="n"></span></li>`).join("");
   rows.forEach(([label, n, drive], i) => {
     const li = hist.children[i];
     li.classList.toggle("drive", drive);
-    li.title = drive
+    li.title = (drive
       ? `${fmt(n)} chatters (${pct(n, rtotal)}) sent a single message, so they have no stay time and aren't in the median`
-      : `${fmt(n)} chatters (${pct(n, rtotal)}) stayed ${label}`;
+      : `${fmt(n)} chatters (${pct(n, rtotal)}) stayed ${label}`) + (n ? " · click to see them" : "");
+    li.classList.toggle("empty-bucket", !n);
     li.children[0].textContent = label;
     li.children[1].firstChild.style.width = `${(n / rmax) * 100}%`;
     setNum(li.children[2], n);
@@ -570,13 +573,20 @@ function renderChannel(now) {
   if ($("#all-dialog").open) renderDialog(c);
   const etop = s.emotes[0]?.n ?? 1;
   const etotal = s.emotes.reduce((a, e) => a + e.n, 0);
-  syncRows($("#emotes"), s.emotes, (e) => e.id,
-    (e) => `${img(e.id, e.name)}<span class="bar"><i></i></span><span class="n"></span>`,
+  const session = emoteScope === "session";
+  const elist = session ? s.emotesAll : s.emotes;
+  const emax = elist[0]?.n ?? 1;
+  const esum = elist.reduce((a, e) => a + e.n, 0);
+  $("#emote-count").textContent = session && s.emotesAll.length ? `· ${fmt(s.emotesAll.length)}` : "";
+  syncRows($("#emotes"), elist, (e) => e.id,
+    (e) => `${img(e.id, e.name)}<span class="ename"></span><span class="bar"><i></i></span><span class="n"></span>`,
     (li, e) => {
-      li.title = `${e.name}: ${fmt(e.n)} use${e.n === 1 ? "" : "s"} in the last minute · ${pct(e.n, etotal)} of emotes`;
-      li.querySelector(".bar i").style.width = `${(e.n / etop) * 100}%`;
+      li.title = `${e.name}: ${fmt(e.n)} use${e.n === 1 ? "" : "s"} ${session ? "this session" : "in the last minute"} · ${pct(e.n, esum)} of emotes`;
+      const nm = li.querySelector(".ename");
+      if (nm.textContent !== e.name) nm.textContent = e.name;
+      li.querySelector(".bar i").style.width = `${(e.n / emax) * 100}%`;
       setNum(li.querySelector(".n"), e.n);
-    }, "No emotes in the last minute");
+    }, session ? "No emotes yet this session" : "No emotes in the last minute");
   $("#spikes").innerHTML = s.spikes
     .filter((x) => x.emote)
     .map((x) => `<span class="spike" data-i="${x.i}">${img(x.emote.id, x.emote.name)}<b>${x.n}</b></span>`)
@@ -682,15 +692,74 @@ async function openSession(id) {
   render();
 }
 
+let momentFrom = null;
+function openMoment(from) {
+  const c = channels.get(active);
+  if (!c) return;
+  momentFrom = from;
+  const p = viewPulse(c);
+  const to = from + BUCKET;
+  const msgs = p.messages.filter((m) => m.t >= from && m.t < to).sort((a, b) => a.t - b.t);
+  const chatters = new Set(msgs.map((m) => m.user)).size;
+  const emotes = new Map();
+  for (const m of msgs) for (const e of m.emotes) {
+    const x = emotes.get(e.id) ?? { ...e, n: 0 };
+    x.n++;
+    emotes.set(e.id, x);
+  }
+  const top = [...emotes.values()].sort((a, b) => b.n - a.n).slice(0, 5);
+  const b = Math.floor(from / BUCKET);
+  const spike = p.spikes.find((x) => b >= x.from && b <= x.end);
+  const events = p.events.filter((e) => e.t >= from && e.t < to && !isQuiet(e));
+
+  $("#mo-range").textContent = `${clock(from)} – ${clock(to)}`;
+  $("#mo-spike").hidden = !spike;
+  $("#mo-next").disabled = to > viewNow(c);
+  $("#mo-summary").innerHTML =
+    `<div><dt>Messages</dt><dd>${fmt(msgs.length)}</dd></div><div><dt>Chatters</dt><dd>${fmt(chatters)}</dd></div>` +
+    `<div class="wide"><dt>Top emotes</dt><dd>${top.map((e) => `<span class="mo-emote">${img(e.id, e.name, "inline")}<b>${e.n}</b></span>`).join("") || "–"}</dd></div>`;
+  $("#mo-events").innerHTML = events.map(eventItem).join("");
+  $("#mo-events").hidden = !events.length;
+  $("#mo-rows").innerHTML = msgs
+    .map((m) => `<tr data-v="${esc(m.user)}"${m.deleted ? ' class="deleted"' : ""}><td class="t">${clock(m.t)}</td><td>${badgeHtml(m.badges)}<b style="color:${m.color ?? "#ecedf3"}">${esc(m.name)}</b> <span class="tx">${renderText(m)}</span></td></tr>`)
+    .join("") || `<tr><td colspan="2" class="muted">No messages in these 10 seconds.</td></tr>`;
+  if (!$("#moment-dialog").open) $("#moment-dialog").showModal();
+  $(".mo-body").scrollTop = 0;
+}
+
 let dlgLimit = 200;
 let dlgKey = "";
+const RET_EDGES = [0, 60_000, 300_000, 900_000, 1_800_000, 3_600_000, Infinity];
+const RET_LABELS = ["<1m", "1–5m", "5–15m", "15–30m", "30–60m", "1h+"];
+let dlgFilter = null;
+function retentionFilter(i) {
+  if (i < 0) return { label: "sent 1 message", fn: (v) => v.count === 1 };
+  const [lo, hi] = [RET_EDGES[i], RET_EDGES[i + 1]];
+  return { label: `stayed ${RET_LABELS[i]}`, fn: (v) => v.count > 1 && v.last - v.first >= lo && v.last - v.first < hi };
+}
+
+function openChatters(filter) {
+  const c = channels.get(active);
+  if (!c) return;
+  dlgFilter = filter;
+  dlgLimit = 200;
+  dlgKey = "";
+  $("#dlg-search").value = "";
+  $("#dlg-filter").hidden = !filter;
+  $("#dlg-filter-label").textContent = filter?.label ?? "";
+  renderDialog(c);
+  if (!$("#all-dialog").open) $("#all-dialog").showModal();
+  $("#dlg-search").focus();
+}
+
 function renderDialog(c) {
   const q = $("#dlg-search").value.trim().toLowerCase();
   const all = viewPulse(c).ranked();
-  const list = q ? all.filter((v) => v.name.toLowerCase().includes(q) || v.user.includes(q)) : all;
-  $("#dlg-count").textContent = q ? `· ${fmt(list.length)} of ${fmt(all.length)}` : `· ${fmt(all.length)}`;
+  const pool = dlgFilter ? all.filter(dlgFilter.fn) : all;
+  const list = q ? pool.filter((v) => v.name.toLowerCase().includes(q) || v.user.includes(q)) : pool;
+  $("#dlg-count").textContent = q || dlgFilter ? `· ${fmt(list.length)} of ${fmt(all.length)}` : `· ${fmt(all.length)}`;
   const shown = list.slice(0, dlgLimit);
-  const key = `${q}|${dlgLimit}|${shown.map((v) => v.user + v.count).join(",")}`;
+  const key = `${dlgFilter?.label}|${q}|${dlgLimit}|${shown.map((v) => v.user + v.count).join(",")}`;
   if (key === dlgKey) return;
   dlgKey = key;
   $("#dlg-rows").innerHTML = shown
@@ -762,6 +831,11 @@ for (const id of ["#leaders", "#feed", "#dlg-rows"]) {
   });
 }
 $("#timeline").addEventListener("mousemove", (e) => { hoverX = e.offsetX; });
+$("#timeline").addEventListener("click", (e) => {
+  if (tl.lastStart == null) return;
+  const i = Math.floor(e.offsetX / tl.lastBw + tl.lastF);
+  if (i >= 0 && i < WINDOW) openMoment(tl.lastStart + i * BUCKET);
+});
 $("#timeline").addEventListener("mouseleave", () => { hoverX = null; });
 
 function frame() {
@@ -835,6 +909,17 @@ $("#sess-end").addEventListener("click", async () => {
   resetView();
   render();
 });
+$(".seg").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-scope]");
+  if (!b || b.dataset.scope === emoteScope) return;
+  emoteScope = b.dataset.scope;
+  for (const x of $(".seg").children) {
+    x.classList.toggle("on", x === b);
+    x.setAttribute("aria-selected", String(x === b));
+  }
+  $("#emotes").innerHTML = "";
+  render();
+});
 $("#history-open").addEventListener("click", () => {
   $("#history-list").innerHTML = "";
   renderHistory();
@@ -877,15 +962,33 @@ setInterval(() => { for (const c of channels.values()) flush(c); }, 1000);
 addEventListener("pagehide", () => { for (const c of channels.values()) flush(c); });
 navigator.storage?.persist?.();
 
+$("#mo-prev").addEventListener("click", () => momentFrom != null && openMoment(momentFrom - BUCKET));
+$("#mo-next").addEventListener("click", () => momentFrom != null && openMoment(momentFrom + BUCKET));
+$("#mo-close").addEventListener("click", () => $("#moment-dialog").close());
+$("#moment-dialog").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+$("#moment-dialog").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft") $("#mo-prev").click();
+  if (e.key === "ArrowRight" && !$("#mo-next").disabled) $("#mo-next").click();
+});
+$("#mo-rows").addEventListener("click", (e) => {
+  const r = e.target.closest("[data-v]");
+  if (!r) return;
+  $("#moment-dialog").close();
+  activeViewer = r.dataset.v;
+  render();
+  $("#viewer").scrollIntoView({ behavior: "smooth", block: "nearest" });
+});
+$("#ret-hist").addEventListener("click", (e) => {
+  const li = e.target.closest("[data-ret]");
+  if (li && !li.classList.contains("empty-bucket")) openChatters(retentionFilter(Number(li.dataset.ret)));
+});
+$("#ret-hist").addEventListener("keydown", (e) => {
+  const li = e.target.closest("[data-ret]");
+  if (li && (e.key === "Enter" || e.key === " ") && !li.classList.contains("empty-bucket")) { e.preventDefault(); openChatters(retentionFilter(Number(li.dataset.ret))); }
+});
+$("#dlg-filter-clear").addEventListener("click", () => openChatters(null));
 $("#all-open").addEventListener("click", () => {
-  const c = channels.get(active);
-  if (!c) return;
-  dlgLimit = 200;
-  dlgKey = "";
-  $("#dlg-search").value = "";
-  renderDialog(c);
-  $("#all-dialog").showModal();
-  $("#dlg-search").focus();
+  openChatters(null);
 });
 $("#dlg-close").addEventListener("click", () => $("#all-dialog").close());
 $("#all-dialog").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
