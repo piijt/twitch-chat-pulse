@@ -192,12 +192,20 @@ function onLiveEvent(c, name, e) {
   pushEvent(e);
 }
 
+function summarize(p) {
+  let peak = 0;
+  for (const n of p.buckets.values()) if (n > peak) peak = n;
+  const top = [...p.emoteTotals.values()].sort((a, b) => b.n - a.n)[0];
+  const n = p.eventCounts();
+  return { peak: peak * 6, subs: n.subs, gifts: n.gifts, bits: p.bits, raids: n.raids, topEmote: top ? { id: top.id, name: top.name } : null };
+}
+
 async function flush(c) {
   if (!c.session || !c.dirty || c.persist === false) return;
   const { messages, events } = c.pending;
   c.pending = { messages: [], events: [] };
   c.dirty = false;
-  Object.assign(c.session, { messages: c.pulse.total, chatters: c.pulse.chatters.size, room: { ...c.pulse.room } });
+  Object.assign(c.session, { messages: c.pulse.total, chatters: c.pulse.chatters.size, room: { ...c.pulse.room }, summary: summarize(c.pulse) });
   try {
     await db.save({ ...c.session }, messages, events);
   } catch (err) {
@@ -290,7 +298,7 @@ function show(name) {
   if (active && active !== name) { const prev = channels.get(active); if (prev) prev.viewing = null; }
   active = name;
   activeViewer = null;
-  $("#history").open = false;
+  $("#history-dialog").close();
   $("#leaders").innerHTML = "";
   $("#emotes").innerHTML = "";
   $("#export").open = false;
@@ -335,6 +343,7 @@ function resetView() {
 
 async function renderPlayer() {
   if (shownPlayer === active) return;
+  if (dock.on) setDocked(false);
   const ch = (shownPlayer = active);
   const box = $("#player");
   const c = channels.get(ch);
@@ -616,29 +625,48 @@ function renderSessionBar(c, s) {
 async function renderHistory() {
   const c = channels.get(active);
   const box = $("#history-list");
+  $("#hist-channel").textContent = active === SAMPLE ? "" : `· ${active}`;
   if (!c || !c.persist) { box.innerHTML = `<p class="hist-empty">The sample chat isn't saved.</p>`; return; }
   c.history = await db.sessions(active).catch(() => []);
   const rows = c.history.map((h) => {
     const isCurrent = c.session?.id === h.id;
-    const viewing = c.viewing?.session.id === h.id || (!c.viewing && isCurrent);
+    const viewing = c.viewing ? c.viewing.session.id === h.id : isCurrent;
     const endT = isCurrent ? Date.now() : h.endedAt ?? h.lastActivity;
-    return `<div class="hist-row${viewing ? " on" : ""}" data-sess="${esc(h.id)}">
-      <button type="button" class="hist-open">
-        <span class="hist-when">${span(h.startedAt, isCurrent ? null : endT)}${isCurrent ? ' <i class="live-tag">current</i>' : ""}</span>
-        <span class="hist-meta">${dur(endT - h.startedAt)} · ${fmt(isCurrent ? c.pulse.total : h.messages)} msgs · ${fmt(isCurrent ? c.pulse.chatters.size : h.chatters)} chatters${h.endReason === "idle" ? " · ended when chat went quiet" : h.endReason === "offline" ? " · ended when the stream went offline" : ""}</span>
-      </button>
-      ${isCurrent ? "" : `<button type="button" class="hist-del" data-del="${esc(h.id)}" aria-label="Delete session" title="Delete session">×</button>`}
-    </div>`;
+    const sum = isCurrent ? summarize(c.pulse) : h.summary;
+    const msgs = isCurrent ? c.pulse.total : h.messages;
+    const chatters = isCurrent ? c.pulse.chatters.size : h.chatters;
+    const ended = isCurrent ? "in progress" : h.endReason === "idle" ? "ended when chat went quiet" : h.endReason === "offline" ? "ended when the stream went offline" : "ended manually";
+    const stat = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+    return `<li class="hist-card${viewing ? " on" : ""}">
+      <div class="hist-top">
+        <div>
+          <p class="hist-when">${span(h.startedAt, isCurrent ? null : endT)}${isCurrent ? ' <i class="live-tag">current</i>' : ""}</p>
+          <p class="hist-meta">${dur(endT - h.startedAt)} · ${ended}</p>
+        </div>
+        <div class="hist-actions">
+          ${isCurrent ? "" : `<button type="button" class="icon-btn" data-del="${esc(h.id)}" aria-label="Delete session" title="Delete session"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button>`}
+          ${viewing ? `<span class="btn ghost-on">${isCurrent ? "Live" : "Viewing"}</span>` : `<button type="button" class="btn primary" data-view="${esc(h.id)}">${isCurrent ? "Back to live" : "View"}</button>`}
+        </div>
+      </div>
+      <dl class="hist-stats">
+        ${stat("Messages", fmt(msgs))}
+        ${stat("Chatters", fmt(chatters))}
+        ${stat("Peak / min", sum ? fmt(sum.peak) : "–")}
+        ${stat("Subs + gifts", sum ? fmt(sum.subs + sum.gifts) : "–")}
+        ${stat("Bits", sum ? fmt(sum.bits) : "–")}
+        ${stat("Top emote", sum?.topEmote ? img(sum.topEmote.id, sum.topEmote.name, "inline") + `<span>${esc(sum.topEmote.name)}</span>` : "–")}
+      </dl>
+    </li>`;
   });
   const used = await db.usage().catch(() => 0);
-  box.innerHTML = (rows.join("") || `<p class="hist-empty">No sessions yet. One starts with the first message.</p>`) +
-    `<p class="hist-foot">Saved in this browser only${used ? ` · ${(used / 1e6).toFixed(1)} MB` : ""}</p>`;
+  box.innerHTML = (rows.length ? `<ol class="hist-list">${rows.join("")}</ol>` : `<p class="hist-empty">No sessions yet. One starts with the first message.</p>`) +
+    `<p class="hist-foot">Saved in this browser only${used ? ` · ${(used / 1e6).toFixed(1)} MB used` : ""}</p>`;
 }
 
 async function openSession(id) {
   const c = channels.get(active);
   if (!c) return;
-  $("#history").open = false;
+  $("#history-dialog").close();
   if (c.session?.id === id) {
     c.viewing = null;
   } else {
@@ -750,6 +778,50 @@ function frame() {
 requestAnimationFrame(frame);
 $("#feed").addEventListener("mouseenter", () => { feedPaused = true; $("#feed-paused").hidden = false; });
 $("#feed").addEventListener("mouseleave", () => { feedPaused = false; $("#feed-paused").hidden = true; resetFeed(); });
+const dock = { on: false, anim: null };
+function dockRect() {
+  const space = $("#dock-space");
+  if (space.offsetParent) {
+    const r = space.getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  }
+  const width = Math.min(300, innerWidth * 0.6);
+  const height = (width * 9) / 16;
+  return { left: innerWidth - width - 14, top: innerHeight - height - 14, width, height };
+}
+function placeDocked() {
+  const r = dockRect();
+  Object.assign($("#player").style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  Object.assign($("#dock-back").style, { left: `${r.left + 8}px`, top: `${r.top - 36}px` });
+}
+function setDocked(on) {
+  const el = $("#player");
+  if (on === dock.on || (on && !el.querySelector("iframe"))) return;
+  const before = el.getBoundingClientRect();
+  dock.on = on;
+  $("#dock-space").hidden = !on;
+  el.classList.toggle("docked", on);
+  $("#dock-back").hidden = !on;
+  if (on) placeDocked();
+  else el.removeAttribute("style");
+  const after = el.getBoundingClientRect();
+  if (reduceMotion.matches || !after.width) return;
+  dock.anim?.cancel();
+  dock.anim = el.animate(
+    [
+      { transform: `translate(${before.left - after.left}px, ${before.top - after.top}px) scale(${before.width / after.width}, ${before.height / after.height})`, transformOrigin: "0 0" },
+      { transform: "none", transformOrigin: "0 0" },
+    ],
+    { duration: 420, easing: "cubic-bezier(.16,1,.3,1)" },
+  );
+}
+new IntersectionObserver(([e]) => {
+  setDocked(!e.isIntersecting && e.boundingClientRect.top < 0 && !$("#channel").hidden);
+}, { threshold: 0 }).observe($("#player-slot"));
+addEventListener("resize", () => { if (dock.on) placeDocked(); });
+$("#dock-back").addEventListener("click", () => scrollTo({ top: 0, behavior: reduceMotion.matches ? "auto" : "smooth" }));
+if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
+
 $("#sess-end").addEventListener("click", async () => {
   const c = channels.get(active);
   if (!c?.session) return;
@@ -763,22 +835,25 @@ $("#sess-end").addEventListener("click", async () => {
   resetView();
   render();
 });
-$("#history").addEventListener("toggle", () => { if ($("#history").open) renderHistory(); });
+$("#history-open").addEventListener("click", () => {
+  $("#history-list").innerHTML = "";
+  renderHistory();
+  $("#history-dialog").showModal();
+});
+$("#hist-close").addEventListener("click", () => $("#history-dialog").close());
+$("#history-dialog").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 $("#history-list").addEventListener("click", async (e) => {
   const del = e.target.closest("[data-del]");
   if (del) {
-    e.stopPropagation();
-    $("#history").open = false;
     if (!(await ask({ title: "Delete this session?", text: "All its messages, chatters and events are removed from this browser. This can't be undone.", ok: "Delete", danger: true }))) return;
     const c = channels.get(active);
-    if (c?.viewing?.session.id === del.dataset.del) await openSession(c.session?.id ?? "");
+    if (c?.viewing?.session.id === del.dataset.del) { c.viewing = null; resetView(); render(); }
     await db.remove(del.dataset.del);
-    $("#history").open = true;
     renderHistory();
     return;
   }
-  const row = e.target.closest("[data-sess]");
-  if (row) openSession(row.dataset.sess);
+  const view = e.target.closest("[data-view]");
+  if (view) openSession(view.dataset.view);
 });
 $("#back-live").addEventListener("click", () => { const c = channels.get(active); if (c) { c.viewing = null; openSession(c.session?.id ?? ""); } });
 $("#clear-data").addEventListener("click", async () => {
@@ -798,7 +873,6 @@ $("#clear-data").addEventListener("click", async () => {
   tl.shown = null;
   render();
 });
-document.addEventListener("click", (e) => { if (!e.target.closest("#history")) $("#history").open = false; });
 setInterval(() => { for (const c of channels.values()) flush(c); }, 1000);
 addEventListener("pagehide", () => { for (const c of channels.values()) flush(c); });
 navigator.storage?.persist?.();

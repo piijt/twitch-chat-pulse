@@ -7,6 +7,11 @@
 <meta name="description" content="Track Twitch chats live: retention, messages, chatters, commands and every viewer's messages. Runs in your browser, no login.">
 <meta name="theme-color" content="#0b0b10">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="chat pulse">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Fira+Sans:wght@400;500;600&family=Unbounded:wght@600;800&display=swap" rel="stylesheet">
@@ -25,25 +30,34 @@
 
     <section id="channel" class="channel" hidden>
       <header class="ch-head">
-        <span id="ch-state" class="state"></span>
-        <h1 class="ch-name"><a id="ch-name" target="_blank" rel="noopener"></a></h1>
-        <span id="ch-elapsed" class="muted"></span>
-        <div id="modes" class="modes"></div>
-        <div class="head-actions">
-        <button id="sess-end" class="btn" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>End session</button>
-        <details class="export" id="history">
-          <summary class="btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4M12 8v4l3 2"/></svg>History</summary>
-          <div class="export-menu history-menu" id="history-list"></div>
-        </details>
-        <details class="export" id="export">
-          <summary class="btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>Export</summary>
-          <div class="export-menu">
-            <button type="button" data-export="json">Whole session · JSON</button>
-            <button type="button" data-export="messages">Messages · CSV</button>
-            <button type="button" data-export="chatters">Chatters · CSV</button>
-            <button type="button" data-export="events">Stream events · CSV</button>
+        <div class="ch-title">
+          <div class="ch-line">
+            <span id="ch-state" class="state"></span>
+            <h1 class="ch-name"><a id="ch-name" target="_blank" rel="noopener"></a></h1>
           </div>
-        </details>
+          <div class="ch-meta">
+            <span id="ch-elapsed"></span>
+            <div id="modes" class="modes"></div>
+          </div>
+        </div>
+        <div class="toolbar" role="toolbar" aria-label="Session">
+          <button id="sess-end" class="tool" type="button" title="End session" aria-label="End session" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg><span>End</span>
+          </button>
+          <button id="history-open" class="tool" type="button" title="Session history" aria-label="Session history">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4M12 8v4l3 2"/></svg><span>History</span>
+          </button>
+          <details class="export" id="export">
+            <summary class="tool" title="Export this session" aria-label="Export this session">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg><span>Export</span>
+            </summary>
+            <div class="export-menu">
+              <button type="button" data-export="json">Whole session · JSON</button>
+              <button type="button" data-export="messages">Messages · CSV</button>
+              <button type="button" data-export="chatters">Chatters · CSV</button>
+              <button type="button" data-export="events">Stream events · CSV</button>
+            </div>
+          </details>
         </div>
       </header>
 
@@ -53,7 +67,12 @@
       </div>
 
       <div class="stage">
-        <div id="player" class="player"></div>
+        <div class="player-slot" id="player-slot">
+          <div id="player" class="player"></div>
+          <button id="dock-back" class="dock-back" type="button" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>Back to stats
+          </button>
+        </div>
         <div class="card feed-card">
           <h2 class="label">Chat <span id="chat-state" class="chat-state"></span><span id="feed-paused" class="paused" hidden>paused · move away to resume</span></h2>
           <ul id="feed" class="feed"></ul>
@@ -155,7 +174,7 @@
 
   <dialog id="all-dialog" class="dialog">
     <div class="dialog-head">
-      <h2>All chatters <span id="dlg-count" class="muted"></span></h2>
+      <h2 tabindex="-1">All chatters <span id="dlg-count" class="muted"></span></h2>
       <input id="dlg-search" class="search small" placeholder="Search chatters…" autocomplete="off" spellcheck="false">
       <button id="dlg-close" class="btn" type="button">Close</button>
     </div>
@@ -166,6 +185,14 @@
       </table>
       <button id="dlg-more" class="btn more" type="button" hidden>Show more</button>
     </div>
+  </dialog>
+
+  <dialog id="history-dialog" class="dialog history">
+    <div class="dialog-head">
+      <h2 tabindex="-1" autofocus>Sessions <span id="hist-channel" class="muted"></span></h2>
+      <button id="hist-close" class="btn" type="button">Close</button>
+    </div>
+    <div class="dialog-body" id="history-list"></div>
   </dialog>
 
   <dialog id="confirm" class="dialog confirm">
@@ -190,6 +217,7 @@
     </form>
     <input id="s-search" class="search small" placeholder="Search…" autocomplete="off" spellcheck="false" hidden>
     <ul id="streamers" class="streamers"></ul>
+    <div id="dock-space" class="dock-space" hidden></div>
     <div class="side-foot">
       <p>Reads chat anonymously straight from Twitch. Sessions are saved in this browser only and never sent anywhere.</p>
       <button id="clear-data" class="link-btn danger" type="button">Clear saved data</button>
