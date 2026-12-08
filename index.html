@@ -20,23 +20,42 @@
       <p class="eyebrow">Twitch · live · in your browser</p>
       <h1>chat <span class="grad">pulse</span></h1>
       <p class="lede">Add a few streamers and watch their chats: who's talking, how long they stay, what they spam and every message they send.</p>
-      <button id="sample" class="chip" type="button">Try a sample chat</button>
+      <button id="sample" class="btn" type="button">Try a sample chat</button>
     </section>
 
     <section id="channel" class="channel" hidden>
       <header class="ch-head">
         <span id="ch-state" class="state"></span>
-        <h1 id="ch-name" class="ch-name"></h1>
-        <a id="ch-watch" class="watch" target="_blank" rel="noopener" aria-label="Watch on Twitch">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>
-        </a>
+        <h1 class="ch-name"><a id="ch-name" target="_blank" rel="noopener"></a></h1>
         <span id="ch-elapsed" class="muted"></span>
+        <div id="modes" class="modes"></div>
+        <div class="head-actions">
+        <button id="sess-end" class="btn" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>End session</button>
+        <details class="export" id="history">
+          <summary class="btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4M12 8v4l3 2"/></svg>History</summary>
+          <div class="export-menu history-menu" id="history-list"></div>
+        </details>
+        <details class="export" id="export">
+          <summary class="btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>Export</summary>
+          <div class="export-menu">
+            <button type="button" data-export="json">Whole session · JSON</button>
+            <button type="button" data-export="messages">Messages · CSV</button>
+            <button type="button" data-export="chatters">Chatters · CSV</button>
+            <button type="button" data-export="events">Stream events · CSV</button>
+          </div>
+        </details>
+        </div>
       </header>
+
+      <div id="past-banner" class="past-banner" hidden>
+        <span id="past-text"></span>
+        <button id="back-live" class="btn" type="button">Back to live</button>
+      </div>
 
       <div class="stage">
         <div id="player" class="player"></div>
         <div class="card feed-card">
-          <h2 class="label">Chat <span id="feed-paused" class="paused" hidden>paused · move away to resume</span></h2>
+          <h2 class="label">Chat <span id="chat-state" class="chat-state"></span><span id="feed-paused" class="paused" hidden>paused · move away to resume</span></h2>
           <ul id="feed" class="feed"></ul>
         </div>
       </div>
@@ -52,6 +71,7 @@
         <div class="kpi"><dt>Chat mood</dt><dd id="k-mood">–</dd></div>
       </dl>
 
+      <div class="tl-row">
       <div class="card timeline-card">
         <h2 class="label">Last 10 minutes · gold bars are spikes</h2>
         <div class="timeline-wrap">
@@ -60,15 +80,53 @@
           <div id="tl-tip" class="tl-tip" hidden></div>
         </div>
       </div>
+      <div class="card retention-card">
+        <h2 class="label">Retention · how long chatters stay</h2>
+        <ol id="ret-hist" class="ret-hist"></ol>
+        <p class="ret-stats" id="ret-stats"></p>
+      </div>
+      </div>
 
       <div class="boards">
-        <div class="card">
-          <h2 class="label">Top chatters · messages · here for</h2>
+        <div class="card chatters-card">
+          <div class="card-head">
+            <h2 class="label">Chatters</h2>
+            <button id="all-open" class="link-btn" type="button">View all <span id="all-count"></span> →</button>
+          </div>
+          <div class="rows-head"><span>#</span><span>Name</span><span>Share</span><span>Msgs</span><span>Here for</span></div>
           <ol id="leaders" class="rows"></ol>
         </div>
         <div class="card">
           <h2 class="label">Emotes · last minute</h2>
           <ol id="emotes" class="rows emotes"></ol>
+        </div>
+      </div>
+
+      <div class="boards">
+        <div class="card">
+          <h2 class="label">Stream events</h2>
+          <ul id="events" class="events"></ul>
+        </div>
+        <div class="card">
+          <h2 class="label">Audience & support</h2>
+          <div class="audience">
+            <div class="aud-bar" id="aud-bar"><i class="sub"></i><i class="vip"></i><i class="mod"></i></div>
+            <ul class="aud-legend">
+              <li><i class="sub"></i>Subscribers <b id="a-subs">0</b></li>
+              <li><i class="vip"></i>VIPs <b id="a-vips">0</b></li>
+              <li><i class="mod"></i>Mods <b id="a-mods">0</b></li>
+            </ul>
+          </div>
+          <dl class="support">
+            <div><dt>New subs</dt><dd id="e-subs">0</dd></div>
+            <div><dt>Gifted subs</dt><dd id="e-gifts">0</dd></div>
+            <div><dt>Bits</dt><dd id="e-bits">0</dd></div>
+            <div><dt>Raids</dt><dd id="e-raids">0</dd></div>
+            <div><dt>Timeouts</dt><dd id="e-timeouts">0</dd></div>
+            <div><dt>Bans</dt><dd id="e-bans">0</dd></div>
+            <div><dt>Deleted msgs</dt><dd id="e-deleted">0</dd></div>
+            <div><dt>Commands</dt><dd id="e-cmds">0</dd></div>
+          </dl>
         </div>
       </div>
 
@@ -80,7 +138,7 @@
       <section id="viewer" class="block viewer" hidden>
         <div class="viewer-head">
           <h2 id="vw-name"></h2>
-          <button id="vw-close" class="chip small" type="button">Close</button>
+          <button id="vw-close" class="btn" type="button">Close</button>
         </div>
         <dl class="kpis">
           <div class="kpi"><dt>Messages sent</dt><dd id="vw-count">0</dd></div>
@@ -95,6 +153,32 @@
     </section>
   </main>
 
+  <dialog id="all-dialog" class="dialog">
+    <div class="dialog-head">
+      <h2>All chatters <span id="dlg-count" class="muted"></span></h2>
+      <input id="dlg-search" class="search small" placeholder="Search chatters…" autocomplete="off" spellcheck="false">
+      <button id="dlg-close" class="btn" type="button">Close</button>
+    </div>
+    <div class="dialog-body">
+      <table class="all-table">
+        <thead><tr><th>#</th><th>Chatter</th><th>Messages</th><th>First seen</th><th>Last seen</th><th>Here for</th></tr></thead>
+        <tbody id="dlg-rows"></tbody>
+      </table>
+      <button id="dlg-more" class="btn more" type="button" hidden>Show more</button>
+    </div>
+  </dialog>
+
+  <dialog id="confirm" class="dialog confirm">
+    <form method="dialog">
+      <h2 id="cf-title"></h2>
+      <p id="cf-text"></p>
+      <div class="cf-actions">
+        <button class="btn" value="cancel">Cancel</button>
+        <button class="btn primary" id="cf-ok" value="ok"></button>
+      </div>
+    </form>
+  </dialog>
+
   <aside class="sidebar">
     <div class="side-head">
       <svg class="twitch" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.3 3 3 6.4v13.4h4.6V22h2.6l2.4-2.2h3.7L21 15V3zm15.1 11.2-2.9 2.9h-4.6l-2.4 2.4v-2.4H5.6V4.6h13.8zM16.2 7.9h-1.7v4.7h1.7zm-4.6 0H9.9v4.7h1.7z" fill="currentColor"/></svg>
@@ -106,7 +190,10 @@
     </form>
     <input id="s-search" class="search small" placeholder="Search…" autocomplete="off" spellcheck="false" hidden>
     <ul id="streamers" class="streamers"></ul>
-    <p class="side-foot">Reads chat anonymously straight from Twitch. Nothing is stored or sent anywhere else.</p>
+    <div class="side-foot">
+      <p>Reads chat anonymously straight from Twitch. Sessions are saved in this browser only and never sent anywhere.</p>
+      <button id="clear-data" class="link-btn danger" type="button">Clear saved data</button>
+    </div>
   </aside>
 </div>
 <script type="module" src="app.js"></script>

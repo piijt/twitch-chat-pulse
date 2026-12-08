@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { parseLine, parseEmotes, toMessage } from "../irc.js";
+import { parseLine, parseEmotes, toMessage, toEvent, toRoom } from "../irc.js";
 import { Pulse, BUCKET } from "../pulse.js";
 
 const line = "@badge-info=;color=#FF4500;display-name=Night\\sOwl;emotes=25:0-4,12-16/1902:6-10;first-msg=1;login=nightowl;tmi-sent-ts=1700000000000 :nightowl!nightowl@nightowl.tmi.twitch.tv PRIVMSG #somechan :Kappa Keepo Kappa";
@@ -30,7 +30,40 @@ assert.equal(s.spikes.length, 1);
 assert.equal(s.spikes[0].emote.name, "LUL");
 assert.equal(s.top[0].count, 16);
 assert.ok(s.medianStay > 0);
+assert.equal(s.retention.oneTimers, 40);
+assert.equal(s.retention.hist.reduce((a, b) => a + b, 0), 5);
 pulse.add({ t: burstT + 5000, user: "u1", name: "x", color: null, text: "!Discord pls", emotes: [], first: false });
 assert.deepEqual(pulse.snapshot(burstT + 2 * BUCKET).commands[0], ["discord", 1]);
 assert.equal(pulse.chatters.get("u1").messages.at(-1).text, "!Discord pls");
+
+const sub = toEvent(parseLine("@display-name=Kim;login=kim;msg-id=resub;msg-param-cumulative-months=14;msg-param-sub-plan=1000;system-msg=Kim\\ssubscribed;tmi-sent-ts=1700000000000 :tmi.twitch.tv USERNOTICE #somechan :love it"));
+assert.equal(sub.type, "resub");
+assert.equal(sub.months, 14);
+assert.equal(sub.text, "Kim subscribed");
+assert.equal(sub.message, "love it");
+const bomb = toEvent(parseLine("@display-name=Big;login=big;msg-id=submysterygift;msg-param-mass-gift-count=20 :tmi.twitch.tv USERNOTICE #somechan"));
+assert.equal(bomb.type, "giftbomb");
+assert.equal(bomb.count, 20);
+const raid = toEvent(parseLine("@display-name=Raider;login=raider;msg-id=raid;msg-param-viewerCount=812 :tmi.twitch.tv USERNOTICE #somechan"));
+assert.equal(raid.viewers, 812);
+assert.equal(toEvent(parseLine("@ban-duration=600 :tmi.twitch.tv CLEARCHAT #somechan :baduser")).type, "timeout");
+assert.equal(toEvent(parseLine(":tmi.twitch.tv CLEARCHAT #somechan :baduser")).type, "ban");
+assert.deepEqual(toRoom(parseLine("@emote-only=0;followers-only=10;r9k=0;slow=30;subs-only=1 :tmi.twitch.tv ROOMSTATE #somechan")), { slow: 30, subsOnly: true, emoteOnly: false, followersOnly: 10, unique: false });
+const pm = toMessage(parseLine("@badges=subscriber/12,vip/1;bits=100;id=abc;login=x;tmi-sent-ts=1700000000000 :x!x@x PRIVMSG #somechan :cheer100 hi"));
+assert.ok(pm.sub && pm.vip && !pm.mod);
+assert.equal(pm.bits, 100);
+
+const p2 = new Pulse();
+p2.add(pm);
+p2.addEvent({ channel: "somechan", t: 1700000001000, type: "deleted", targetId: "abc" });
+p2.addEvent(bomb);
+p2.addEvent(raid);
+assert.equal(p2.messages[0].deleted, true);
+const ex = p2.export("somechan");
+assert.equal(ex.messages.length, 1);
+assert.equal(ex.messages[0].deleted, true);
+assert.equal(ex.totals.bits, 100);
+assert.equal(ex.totals.gifts, 0);
+assert.equal(ex.totals.giftBombs, 1);
+assert.equal(ex.totals.raiders, 812);
 console.log("all tests passed");
