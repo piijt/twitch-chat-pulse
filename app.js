@@ -57,7 +57,6 @@ function remove(name) {
 function show(name) {
   active = name;
   activeViewer = null;
-  $("#v-search").value = "";
   const url = new URL(location.href);
   url.search = !name ? "" : name === SAMPLE ? "?sample" : `?c=${name}`;
   history.replaceState(null, "", url);
@@ -85,14 +84,18 @@ function drawTimeline(s) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
   const max = Math.max(10, ...s.timeline);
+  const top = 26;
   const bw = w / WINDOW;
   const grad = g.createLinearGradient(0, h, 0, 0);
   grad.addColorStop(0, "#185a7d");
   grad.addColorStop(0.6, "#44bce3");
   grad.addColorStop(1, "#3cf0b9");
   const hot = new Set(s.spikes.flatMap((x) => Array.from({ length: x.endI - x.fromI + 1 }, (_, k) => x.fromI + k)));
+  g.fillStyle = "#7c8095";
+  g.font = "10px 'Fira Code', monospace";
+  g.fillText(`${max} / 10s`, 2, 10);
   s.timeline.forEach((n, i) => {
-    const bh = Math.max(n ? 2 : 1, (n / max) * (h - 4));
+    const bh = Math.max(n ? 2 : 1, (n / max) * (h - top));
     g.fillStyle = hot.has(i) ? "#f2c94c" : n ? grad : "rgba(255,255,255,0.06)";
     g.beginPath();
     g.roundRect(i * bw + 1, h - bh, Math.max(1, bw - 2), bh, 2);
@@ -100,7 +103,7 @@ function drawTimeline(s) {
   });
   $("#spikes").innerHTML = s.spikes
     .filter((x) => x.emote)
-    .map((x) => `<span class="spike" style="left:${((x.i + 0.5) / WINDOW) * 100}%">${img(x.emote.id, x.emote.name)}</span>`)
+    .map((x) => `<span class="spike" style="left:${((x.i + 0.5) / WINDOW) * 100}%">${img(x.emote.id, x.emote.name)}<b>${x.n}</b></span>`)
     .join("");
 }
 
@@ -133,7 +136,6 @@ function renderChannel(now) {
   const s = c.pulse.snapshot(now);
   const label = active === SAMPLE ? "sample chat" : active;
   $("#ch-name").textContent = label;
-  $("#ch-name-2").textContent = label;
   $("#ch-state").textContent = STATE_LABEL[c.state];
   $("#ch-state").dataset.s = c.state;
   $("#ch-watch").hidden = active === SAMPLE;
@@ -145,19 +147,28 @@ function renderChannel(now) {
   $("#k-unique").textContent = fmt(s.unique);
   $("#k-rate").textContent = fmt(s.perMin);
   $("#k-mood").innerHTML = s.emotes[0] ? `${img(s.emotes[0].id, s.emotes[0].name, "mood")}<small>${esc(s.emotes[0].name)}</small>` : "–";
-  $("#k-tracked").textContent = s.elapsed ? dur(s.elapsed) : "–";
+  $("#k-active").textContent = fmt(s.active);
+  $("#k-fresh").textContent = fmt(s.fresh);
+  $("#k-firsts").textContent = fmt(s.firstTimers);
+
+  const top1 = s.top[0]?.count ?? 1;
+  $("#leaders").innerHTML = s.top
+    .slice(0, 10)
+    .map((v, i) => `<li data-v="${esc(v.user)}"><span class="rank">${i + 1}</span><span class="who" style="color:${v.color ?? "#ecedf3"}">${esc(v.name)}</span>
+      <span class="bar"><i style="width:${(v.count / top1) * 100}%"></i></span><span class="n">${fmt(v.count)}</span><span class="stay">${dur(now - v.first)}</span></li>`)
+    .join("") || `<li class="empty">Waiting for chat…</li>`;
+  const etop = s.emotes[0]?.n ?? 1;
+  $("#emotes").innerHTML = s.emotes
+    .map((e) => `<li>${img(e.id, e.name)}<span class="bar"><i style="width:${(e.n / etop) * 100}%"></i></span><span class="n">${fmt(e.n)}</span></li>`)
+    .join("") || `<li class="empty">No emotes in the last minute</li>`;
+  $("#feed").innerHTML = c.pulse.feed
+    .slice(-30)
+    .map((m) => `<li${m.first ? ' class="first"' : ""} data-v="${esc(m.user)}"><b style="color:${m.color ?? "#ecedf3"}">${esc(m.name)}</b> ${renderText(m)}</li>`)
+    .join("");
   drawTimeline(s);
 
   $("#commands-sec").hidden = !s.commands.length;
   $("#commands").innerHTML = s.commands.map(([cmd, n]) => `<span class="chip-tag">!${esc(cmd)}<b>${fmt(n)}</b></span>`).join("");
-
-  const q = $("#v-search").value.trim().toLowerCase();
-  const list = s.top.filter((v) => !q || v.name.toLowerCase().includes(q));
-  $("#v-count").textContent = s.unique ? `· ${fmt(s.unique)}` : "";
-  $("#viewers").innerHTML = list
-    .slice(0, 150)
-    .map((v) => `<button class="handle${v.user === activeViewer ? " on" : ""}" data-v="${esc(v.user)}" style="--uc:${v.color ?? "#b4b7c6"}">${esc(v.name)}<b>${fmt(v.count)}</b></button>`)
-    .join("") || `<span class="muted">Waiting for chat…</span>`;
 
   const v = activeViewer && c.pulse.chatters.get(activeViewer);
   $("#viewer").hidden = !v;
@@ -193,16 +204,17 @@ $("#streamers").addEventListener("click", (e) => {
   const li = e.target.closest("[data-ch]");
   if (li) show(li.dataset.ch);
 });
-$("#viewers").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-v]");
-  if (!b) return;
-  activeViewer = activeViewer === b.dataset.v ? null : b.dataset.v;
-  render();
-  if (activeViewer) $("#viewer").scrollIntoView({ behavior: "smooth", block: "nearest" });
-});
+for (const id of ["#leaders", "#feed"]) {
+  $(id).addEventListener("click", (e) => {
+    const b = e.target.closest("[data-v]");
+    if (!b) return;
+    activeViewer = activeViewer === b.dataset.v ? null : b.dataset.v;
+    render();
+    if (activeViewer) $("#viewer").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+}
 $("#vw-close").addEventListener("click", () => { activeViewer = null; render(); });
 $("#sample").addEventListener("click", () => add(SAMPLE));
-$("#v-search").addEventListener("input", render);
 $("#s-search").addEventListener("input", render);
 setInterval(render, 1000);
 

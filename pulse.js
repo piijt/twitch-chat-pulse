@@ -16,6 +16,7 @@ export class Pulse {
     this.spikes = [];
     this.firstTimers = 0;
     this.commands = new Map();
+    this.feed = [];
     this.lastClosed = null;
   }
 
@@ -40,6 +41,8 @@ export class Pulse {
     if (cmd) this.commands.set(cmd, (this.commands.get(cmd) ?? 0) + 1);
     c.color = m.color ?? c.color;
     if (m.first) this.firstTimers++;
+    this.feed.push(m);
+    if (this.feed.length > 60) this.feed.shift();
 
     for (const e of m.emotes) this.recentEmotes.push({ t: m.t, id: e.id, name: e.name });
   }

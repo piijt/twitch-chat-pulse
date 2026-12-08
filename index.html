@@ -32,31 +32,47 @@
         <span id="ch-elapsed" class="muted"></span>
       </header>
 
-      <div id="player" class="player"></div>
+      <div class="stage">
+        <div id="player" class="player"></div>
+        <div class="card feed-card">
+          <h2 class="label">Chat</h2>
+          <ul id="feed" class="feed"></ul>
+        </div>
+      </div>
 
       <dl class="kpis">
+        <div class="kpi hl"><dt>Messages / min</dt><dd id="k-rate">0</dd></div>
         <div class="kpi"><dt>Median retention</dt><dd id="k-stay">–</dd></div>
-        <div class="kpi"><dt>Messages</dt><dd id="k-total">0</dd></div>
         <div class="kpi"><dt>Chatters</dt><dd id="k-unique">0</dd></div>
-        <div class="kpi"><dt>Messages / min</dt><dd id="k-rate">0</dd></div>
+        <div class="kpi"><dt>Active, last 5 min</dt><dd id="k-active">0</dd></div>
+        <div class="kpi"><dt>New, last minute</dt><dd id="k-fresh">0</dd></div>
+        <div class="kpi"><dt>First-time chatters</dt><dd id="k-firsts">0</dd></div>
+        <div class="kpi"><dt>Messages</dt><dd id="k-total">0</dd></div>
         <div class="kpi"><dt>Chat mood</dt><dd id="k-mood">–</dd></div>
-        <div class="kpi"><dt>Tracked</dt><dd id="k-tracked">–</dd></div>
       </dl>
 
-      <div class="strip">
-        <canvas id="timeline"></canvas>
-        <div id="spikes" class="spikes"></div>
+      <div class="card timeline-card">
+        <h2 class="label">Last 10 minutes · gold bars are spikes</h2>
+        <div class="timeline-wrap">
+          <canvas id="timeline"></canvas>
+          <div id="spikes" class="spikes"></div>
+        </div>
+      </div>
+
+      <div class="boards">
+        <div class="card">
+          <h2 class="label">Top chatters · messages · here for</h2>
+          <ol id="leaders" class="rows"></ol>
+        </div>
+        <div class="card">
+          <h2 class="label">Emotes · last minute</h2>
+          <ol id="emotes" class="rows emotes"></ol>
+        </div>
       </div>
 
       <section id="commands-sec" class="block" hidden>
         <h2>Commands from chat</h2>
         <div id="commands" class="chips"></div>
-      </section>
-
-      <section class="block">
-        <h2>Viewers of <span id="ch-name-2"></span> <span id="v-count" class="muted"></span></h2>
-        <input id="v-search" class="search small" placeholder="Find a viewer…" autocomplete="off" spellcheck="false">
-        <div id="viewers" class="chips viewers"></div>
       </section>
 
       <section id="viewer" class="block viewer" hidden>
