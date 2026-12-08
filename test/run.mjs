@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import { parseLine, parseEmotes, toMessage } from "../irc.js";
+import { Pulse, BUCKET } from "../pulse.js";
+
+const line = "@badge-info=;color=#FF4500;display-name=Night\\sOwl;emotes=25:0-4,12-16/1902:6-10;first-msg=1;login=nightowl;tmi-sent-ts=1700000000000 :nightowl!nightowl@nightowl.tmi.twitch.tv PRIVMSG #somechan :Kappa Keepo Kappa";
+const p = parseLine(line);
+assert.equal(p.command, "PRIVMSG");
+assert.deepEqual(p.params, ["#somechan"]);
+assert.equal(p.tags["display-name"], "Night Owl");
+const m = toMessage(p);
+assert.equal(m.user, "nightowl");
+assert.equal(m.first, true);
+assert.equal(m.t, 1700000000000);
+assert.deepEqual(m.emotes.map((e) => e.name), ["Kappa", "Kappa", "Keepo"]);
+assert.deepEqual(parseEmotes("25:2-6", "😀 Kappa").map((e) => e.name), ["Kappa"]);
+assert.equal(parseLine("PING :tmi.twitch.tv").command, "PING");
+assert.equal(toMessage(parseLine(":tmi.twitch.tv 001 justinfan1 :Welcome")), null);
+
+const pulse = new Pulse();
+const t0 = Math.floor(1700000000000 / BUCKET) * BUCKET;
+for (let i = 0; i < 13 * 6; i++) pulse.add({ t: t0 + i * 1666, user: `u${i % 5}`, name: "x", color: null, text: "hi", emotes: [], first: false });
+const burstT = t0 + 13 * BUCKET;
+for (let i = 0; i < 40; i++) pulse.add({ t: burstT + i * 100, user: `b${i}`, name: "y", color: null, text: "LUL", emotes: [{ id: "425618", name: "LUL" }], first: i === 0 });
+const s = pulse.snapshot(burstT + 2 * BUCKET);
+assert.equal(s.total, 118);
+assert.equal(s.unique, 45);
+assert.equal(s.firstTimers, 1);
+assert.equal(s.spikes.length, 1);
+assert.equal(s.spikes[0].emote.name, "LUL");
+assert.equal(s.top[0].count, 16);
+assert.ok(s.medianStay > 0);
+console.log("all tests passed");

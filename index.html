@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chat pulse: live Twitch chat analytics</title>
+<meta name="description" content="Watch any Twitch chat live: messages per minute, active chatters, how long people stay, emote bursts. Runs in your browser, no login.">
+<meta name="theme-color" content="#0b0b10">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Fira+Sans:wght@400;500;600&family=Unbounded:wght@600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+<main class="wrap">
+  <header class="head">
+    <p class="eyebrow">Twitch · live · in your browser</p>
+    <h1>chat <span class="grad">pulse</span></h1>
+    <p class="lede">Type a channel and watch its chat breathe: how fast it moves, who's talking, how long they stick around, and what the room is spamming right now.</p>
+    <form id="join" class="join">
+      <input id="channel" placeholder="channel name or twitch.tv link" autocomplete="off" spellcheck="false" aria-label="Twitch channel">
+      <button class="cta" type="submit">Watch chat</button>
+      <button id="sample" class="chip" type="button">Try sample chat</button>
+    </form>
+  </header>
+
+  <section id="dash" class="dash" hidden>
+    <div class="bar-top">
+      <a id="channel-name" class="channel" target="_blank" rel="noopener"></a>
+      <span id="state" class="state"></span>
+      <span id="elapsed" class="muted"></span>
+    </div>
+
+    <dl class="stats">
+      <div class="stat big"><dt>messages / min</dt><dd id="perMin">0</dd></div>
+      <div class="stat"><dt>chatters seen</dt><dd id="unique">0</dd></div>
+      <div class="stat"><dt>active, last 5 min</dt><dd id="active">0</dd></div>
+      <div class="stat"><dt>new, last minute</dt><dd id="fresh">0</dd></div>
+      <div class="stat"><dt>median stay</dt><dd id="stay">–</dd></div>
+      <div class="stat"><dt>first-time chatters</dt><dd id="firstTimers">0</dd></div>
+      <div class="stat"><dt>messages total</dt><dd id="total">0</dd></div>
+    </dl>
+
+    <div class="card timeline-card">
+      <h2 class="eyebrow">Last 10 minutes · gold bars are spikes</h2>
+      <div class="timeline-wrap">
+        <canvas id="timeline"></canvas>
+        <div id="spikes" class="spikes"></div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2 class="eyebrow">Top chatters · messages · here for</h2>
+        <ol id="leaders" class="rows"></ol>
+      </div>
+      <div class="card">
+        <h2 class="eyebrow">Emotes · last minute</h2>
+        <ol id="emotes" class="rows emotes"></ol>
+      </div>
+      <div class="card feed-card">
+        <h2 class="eyebrow">Chat</h2>
+        <ul id="feed" class="feed"></ul>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot">Reads chat anonymously straight from Twitch. Nothing is stored or sent anywhere else.</footer>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
