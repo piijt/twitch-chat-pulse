@@ -15,6 +15,7 @@ export class Pulse {
     this.recentEmotes = [];
     this.spikes = [];
     this.firstTimers = 0;
+    this.commands = new Map();
     this.lastClosed = null;
   }
 
@@ -28,11 +29,15 @@ export class Pulse {
 
     let c = this.chatters.get(m.user);
     if (!c) {
-      c = { name: m.name, color: m.color, count: 0, first: m.t, last: m.t };
+      c = { user: m.user, name: m.name, color: m.color, count: 0, first: m.t, last: m.t, firstMsg: m.first, messages: [] };
       this.chatters.set(m.user, c);
     }
     c.count++;
     c.last = m.t;
+    c.messages.push({ t: m.t, text: m.text, emotes: m.emotes });
+    if (c.messages.length > 50) c.messages.shift();
+    const cmd = /^!([a-z0-9_]{1,24})\b/i.exec(m.text)?.[1]?.toLowerCase();
+    if (cmd) this.commands.set(cmd, (this.commands.get(cmd) ?? 0) + 1);
     c.color = m.color ?? c.color;
     if (m.first) this.firstTimers++;
 
@@ -91,7 +96,9 @@ export class Pulse {
     }
     stays.sort((x, y) => x - y);
 
-    const top = [...this.chatters.values()].sort((x, y) => y.count - x.count).slice(0, 10);
+    const top = [...this.chatters.values()].sort((x, y) => y.count - x.count);
+    const commands = [...this.commands].sort((a, b) => b[1] - a[1]).slice(0, 12);
+    const msgsPerChatter = this.chatters.size ? this.total / this.chatters.size : 0;
     return {
       total: this.total,
       perMin: lastMin,
@@ -101,6 +108,8 @@ export class Pulse {
       firstTimers: this.firstTimers,
       medianStay: stays.length ? stays[stays.length >> 1] : 0,
       top,
+      commands,
+      msgsPerChatter,
       emotes: this.topEmotes(now, 60_000, 8),
       timeline,
       spikes: this.spikes.map((s) => ({ ...s, i: s.b - (b - WINDOW + 1), fromI: s.from - (b - WINDOW + 1), endI: s.end - (b - WINDOW + 1) })),

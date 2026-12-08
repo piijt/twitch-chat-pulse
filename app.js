@@ -1,50 +1,77 @@
 import { connect } from "./irc.js";
-import { Pulse, BUCKET, WINDOW } from "./pulse.js";
+import { Pulse, WINDOW } from "./pulse.js";
 import { simulate } from "./sim.js";
 
 const $ = (s) => document.querySelector(s);
-const fmt = (n) => n.toLocaleString("en-US");
+const fmt = (n) => Math.round(n).toLocaleString("en-US");
 const dur = (ms) => {
   const s = Math.round(ms / 1000);
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
   return m < 60 ? `${m}m ${String(s % 60).padStart(2, "0")}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
 };
-const emoteUrl = (id) => `https://static-cdn.jtvnw.net/emoticons/v2/${id}/default/dark/2.0`;
-const img = (id, name, cls = "") => `<img${cls ? ` class="${cls}"` : ""} src="${emoteUrl(id)}" alt="${esc(name)}" title="${esc(name)}" onerror="this.replaceWith(this.alt)">`;
+const clock = (t) => new Date(t).toLocaleTimeString("en-GB");
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const emoteUrl = (id) => `https://static-cdn.jtvnw.net/emoticons/v2/${id}/default/dark/2.0`;
+const img = (id, name, cls = "") =>
+  `<img${cls ? ` class="${cls}"` : ""} src="${emoteUrl(id)}" alt="${esc(name)}" title="${esc(name)}" onerror="this.replaceWith(this.alt)">`;
 
-const pulse = new Pulse();
-let conn = null;
-let feed = [];
-const STATES = {
-  connecting: "connecting…", reconnecting: "reconnecting…", live: "live", nochannel: "channel not found or offline chat",
-};
+const SAMPLE = "sample";
+const STORE = "chat-pulse:channels";
+const STATE_LABEL = { connecting: "connecting", reconnecting: "reconnecting", live: "connected", nochannel: "not found" };
 
-function start(channel) {
-  conn?.close();
-  pulse.reset();
-  feed = [];
+const channels = new Map();
+let active = null;
+let activeViewer = null;
+let shownPlayer = null;
+
+const live = connect({
+  onMessage: (m) => channels.get(m.channel)?.pulse.add(m),
+  onState: (ch, s) => { const c = channels.get(ch); if (c) c.state = s; },
+});
+
+const save = () => localStorage.setItem(STORE, JSON.stringify([...channels.keys()].filter((c) => c !== SAMPLE)));
+
+function add(name, select = true) {
+  if (!channels.has(name)) {
+    const c = { pulse: new Pulse(), state: "connecting", sim: null };
+    channels.set(name, c);
+    if (name === SAMPLE) c.sim = simulate(SAMPLE, { onMessage: (m) => c.pulse.add(m), onState: (_, s) => (c.state = s) });
+    else live.join(name);
+    save();
+  }
+  if (select) show(name);
   render();
-  const sample = channel === "?sample";
-  $("#dash").hidden = false;
-  $("#channel-name").textContent = sample ? "sample chat" : `#${channel}`;
-  $("#channel-name").href = sample ? "#" : `https://twitch.tv/${channel}`;
+}
+
+function remove(name) {
+  const c = channels.get(name);
+  if (!c) return;
+  c.sim ? c.sim.close() : live.part(name);
+  channels.delete(name);
+  save();
+  if (active === name) show(channels.keys().next().value ?? null);
+  render();
+}
+
+function show(name) {
+  active = name;
+  activeViewer = null;
+  $("#v-search").value = "";
   const url = new URL(location.href);
-  url.search = sample ? "?sample" : `?c=${encodeURIComponent(channel)}`;
+  url.search = !name ? "" : name === SAMPLE ? "?sample" : `?c=${name}`;
   history.replaceState(null, "", url);
-  const handlers = {
-    onMessage: (m) => {
-      pulse.add(m);
-      feed.push(m);
-      if (feed.length > 40) feed.shift();
-    },
-    onState: (s) => {
-      $("#state").textContent = STATES[s];
-      $("#state").dataset.s = s;
-    },
-  };
-  conn = sample ? simulate(handlers) : connect(channel, handlers);
+  render();
+}
+
+function renderPlayer() {
+  if (shownPlayer === active) return;
+  shownPlayer = active;
+  const host = location.hostname;
+  $("#player").innerHTML =
+    active === SAMPLE || !host
+      ? `<div class="player-off">${active === SAMPLE ? "The sample chat has no stream." : "Serve over http to embed the stream."}</div>`
+      : `<iframe src="https://player.twitch.tv/?channel=${active}&parent=${host}&muted=true" allowfullscreen title="${active} on Twitch"></iframe>`;
 }
 
 function drawTimeline(s) {
@@ -52,7 +79,8 @@ function drawTimeline(s) {
   const dpr = devicePixelRatio || 1;
   const w = cv.clientWidth;
   const h = cv.clientHeight;
-  if (cv.width !== w * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+  if (!w) return;
+  if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
   const g = cv.getContext("2d");
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
@@ -62,66 +90,125 @@ function drawTimeline(s) {
   grad.addColorStop(0, "#185a7d");
   grad.addColorStop(0.6, "#44bce3");
   grad.addColorStop(1, "#3cf0b9");
-  const spikeAt = new Set(s.spikes.flatMap((x) => Array.from({ length: x.endI - x.fromI + 1 }, (_, k) => x.fromI + k)));
+  const hot = new Set(s.spikes.flatMap((x) => Array.from({ length: x.endI - x.fromI + 1 }, (_, k) => x.fromI + k)));
   s.timeline.forEach((n, i) => {
-    const bh = Math.max(n ? 2 : 1, (n / max) * (h - 18));
-    g.fillStyle = spikeAt.has(i) ? "#f2c94c" : n ? grad : "rgba(255,255,255,0.06)";
+    const bh = Math.max(n ? 2 : 1, (n / max) * (h - 4));
+    g.fillStyle = hot.has(i) ? "#f2c94c" : n ? grad : "rgba(255,255,255,0.06)";
     g.beginPath();
     g.roundRect(i * bw + 1, h - bh, Math.max(1, bw - 2), bh, 2);
     g.fill();
   });
-  g.fillStyle = "#7c8095";
-  g.font = "10px 'Fira Code', monospace";
-  g.fillText(`${max} / 10s`, 4, 10);
   $("#spikes").innerHTML = s.spikes
-    .map((x) => `<span class="spike" style="left:${((x.i + 0.5) / WINDOW) * 100}%">${x.emote ? img(x.emote.id, x.emote.name) : ""}<b>${x.n}</b></span>`)
-    .join("");
-}
-
-function render() {
-  const now = Date.now();
-  const s = pulse.snapshot(now);
-  $("#perMin").textContent = fmt(s.perMin);
-  $("#total").textContent = fmt(s.total);
-  $("#unique").textContent = fmt(s.unique);
-  $("#active").textContent = fmt(s.active);
-  $("#fresh").textContent = fmt(s.fresh);
-  $("#firstTimers").textContent = fmt(s.firstTimers);
-  $("#stay").textContent = s.medianStay ? dur(s.medianStay) : "–";
-  $("#elapsed").textContent = s.elapsed ? `watching for ${dur(s.elapsed)}` : "";
-  drawTimeline(s);
-
-  const top = s.top[0]?.count ?? 1;
-  $("#leaders").innerHTML = s.top
-    .map((c, i) => `<li><span class="rank">${i + 1}</span><span class="who" style="color:${c.color ?? "#ecedf3"}">${esc(c.name)}</span>
-      <span class="bar"><i style="width:${(c.count / top) * 100}%"></i></span><span class="n">${fmt(c.count)}</span><span class="stay">${dur(now - c.first)}</span></li>`)
-    .join("") || `<li class="empty">waiting for chat…</li>`;
-
-  const etop = s.emotes[0]?.n ?? 1;
-  $("#emotes").innerHTML = s.emotes
-    .map((e) => `<li title="${esc(e.name)}">${img(e.id, e.name)}<span class="bar"><i style="width:${(e.n / etop) * 100}%"></i></span><span class="n">${fmt(e.n)}</span></li>`)
-    .join("") || `<li class="empty">no emotes in the last minute</li>`;
-
-  $("#feed").innerHTML = feed
-    .slice(-14)
-    .map((m) => `<li${m.first ? ' class="first"' : ""}><b style="color:${m.color ?? "#ecedf3"}">${esc(m.name)}</b> ${renderText(m)}</li>`)
+    .filter((x) => x.emote)
+    .map((x) => `<span class="spike" style="left:${((x.i + 0.5) / WINDOW) * 100}%">${img(x.emote.id, x.emote.name)}</span>`)
     .join("");
 }
 
 function renderText(m) {
   if (!m.emotes.length) return esc(m.text);
-  const names = new Map(m.emotes.map((e) => [e.name, e.id]));
-  return m.text.split(" ").map((w) => (names.has(w) ? img(names.get(w), w, "inline") : esc(w))).join(" ");
+  const ids = new Map(m.emotes.map((e) => [e.name, e.id]));
+  return m.text.split(" ").map((w) => (ids.has(w) ? img(ids.get(w), w, "inline") : esc(w))).join(" ");
 }
 
-$("#join").addEventListener("submit", (e) => {
+function renderSidebar(now) {
+  const q = $("#s-search").value.trim().toLowerCase();
+  $("#s-search").hidden = channels.size < 6;
+  $("#streamers").innerHTML = [...channels]
+    .filter(([name]) => name.includes(q))
+    .map(([name, c]) => {
+      const rate = c.pulse.snapshot(now).perMin;
+      return `<li class="${name === active ? "on" : ""}" data-ch="${name}">
+        <span class="dot" data-s="${c.state}"></span><span class="nm">${name === SAMPLE ? "sample chat" : esc(name)}</span>
+        <span class="rate">${fmt(rate)}/min</span><button class="x" data-rm="${name}" aria-label="Remove ${esc(name)}">×</button></li>`;
+    })
+    .join("") || `<li class="none">Add a channel to start tracking its chat.</li>`;
+}
+
+function renderChannel(now) {
+  const c = channels.get(active);
+  $("#empty").hidden = !!c;
+  $("#channel").hidden = !c;
+  if (!c) return;
+  renderPlayer();
+  const s = c.pulse.snapshot(now);
+  const label = active === SAMPLE ? "sample chat" : active;
+  $("#ch-name").textContent = label;
+  $("#ch-name-2").textContent = label;
+  $("#ch-state").textContent = STATE_LABEL[c.state];
+  $("#ch-state").dataset.s = c.state;
+  $("#ch-watch").hidden = active === SAMPLE;
+  $("#ch-watch").href = `https://twitch.tv/${active}`;
+  $("#ch-elapsed").textContent = s.elapsed ? `tracking for ${dur(s.elapsed)}` : "";
+
+  $("#k-stay").textContent = s.medianStay ? dur(s.medianStay) : "–";
+  $("#k-total").textContent = fmt(s.total);
+  $("#k-unique").textContent = fmt(s.unique);
+  $("#k-rate").textContent = fmt(s.perMin);
+  $("#k-mood").innerHTML = s.emotes[0] ? `${img(s.emotes[0].id, s.emotes[0].name, "mood")}<small>${esc(s.emotes[0].name)}</small>` : "–";
+  $("#k-tracked").textContent = s.elapsed ? dur(s.elapsed) : "–";
+  drawTimeline(s);
+
+  $("#commands-sec").hidden = !s.commands.length;
+  $("#commands").innerHTML = s.commands.map(([cmd, n]) => `<span class="chip-tag">!${esc(cmd)}<b>${fmt(n)}</b></span>`).join("");
+
+  const q = $("#v-search").value.trim().toLowerCase();
+  const list = s.top.filter((v) => !q || v.name.toLowerCase().includes(q));
+  $("#v-count").textContent = s.unique ? `· ${fmt(s.unique)}` : "";
+  $("#viewers").innerHTML = list
+    .slice(0, 150)
+    .map((v) => `<button class="handle${v.user === activeViewer ? " on" : ""}" data-v="${esc(v.user)}" style="--uc:${v.color ?? "#b4b7c6"}">${esc(v.name)}<b>${fmt(v.count)}</b></button>`)
+    .join("") || `<span class="muted">Waiting for chat…</span>`;
+
+  const v = activeViewer && c.pulse.chatters.get(activeViewer);
+  $("#viewer").hidden = !v;
+  if (v) {
+    $("#vw-name").innerHTML = `<span style="color:${v.color ?? "#ecedf3"}">${esc(v.name)}</span>`;
+    $("#vw-count").textContent = fmt(v.count);
+    $("#vw-stay").textContent = dur(v.last - v.first);
+    $("#vw-first").textContent = clock(v.first) + (v.firstMsg ? " · first ever" : "");
+    $("#vw-messages").innerHTML = v.messages
+      .slice()
+      .reverse()
+      .map((m) => `<tr><td>${renderText(m)}</td><td>${clock(m.t)}</td></tr>`)
+      .join("");
+  }
+}
+
+function render() {
+  const now = Date.now();
+  renderSidebar(now);
+  renderChannel(now);
+}
+
+$("#add").addEventListener("submit", (e) => {
   e.preventDefault();
-  const c = $("#channel").value.trim().replace(/^.*twitch\.tv\//, "").replace(/^#/, "").toLowerCase();
-  if (/^[a-z0-9_]{2,25}$/.test(c)) start(c);
+  const name = $("#add-input").value.trim().replace(/^.*twitch\.tv\//, "").replace(/^#/, "").replace(/\/.*$/, "").toLowerCase();
+  if (!/^[a-z0-9_]{2,25}$/.test(name)) return;
+  $("#add-input").value = "";
+  add(name);
 });
-$("#sample").addEventListener("click", () => start("?sample"));
+$("#streamers").addEventListener("click", (e) => {
+  const rm = e.target.closest("[data-rm]");
+  if (rm) return remove(rm.dataset.rm);
+  const li = e.target.closest("[data-ch]");
+  if (li) show(li.dataset.ch);
+});
+$("#viewers").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-v]");
+  if (!b) return;
+  activeViewer = activeViewer === b.dataset.v ? null : b.dataset.v;
+  render();
+  if (activeViewer) $("#viewer").scrollIntoView({ behavior: "smooth", block: "nearest" });
+});
+$("#vw-close").addEventListener("click", () => { activeViewer = null; render(); });
+$("#sample").addEventListener("click", () => add(SAMPLE));
+$("#v-search").addEventListener("input", render);
+$("#s-search").addEventListener("input", render);
 setInterval(render, 1000);
 
+for (const name of JSON.parse(localStorage.getItem(STORE) ?? "[]")) add(name, false);
 const q = new URLSearchParams(location.search);
-if (q.has("sample")) start("?sample");
-else if (q.get("c")) { $("#channel").value = q.get("c"); start(q.get("c").toLowerCase()); }
+if (q.has("sample")) add(SAMPLE);
+else if (q.get("c")) add(q.get("c").toLowerCase());
+else if (channels.size) show(channels.keys().next().value);
+render();

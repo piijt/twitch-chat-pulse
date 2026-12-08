@@ -6,7 +6,7 @@ const WORDS = "gg nice clip that wait what no way lets go chat is this real true
 const COLORS = ["#44bce3", "#3cf0b9", "#f2c94c", "#ff4fa3", "#8b5cf6", "#ff7a45", "#9ad1ff", null];
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
-export function simulate({ onMessage, onState }) {
+export function simulate(channel, { onMessage, onState }) {
   const users = Array.from({ length: 400 }, (_, i) => ({
     user: `viewer${i}`,
     name: `${pick(["night", "pixel", "frog", "salt", "turbo", "mild", "cozy", "byte"])}${pick(["owl", "lord", "bean", "ghost", "fox", "cat"])}${i}`,
@@ -15,7 +15,7 @@ export function simulate({ onMessage, onState }) {
   }));
   let burst = null;
   let nextBurst = Date.now() + 25_000;
-  onState("live");
+  onState(channel, "live");
 
   const send = () => {
     const now = Date.now();
@@ -33,10 +33,12 @@ export function simulate({ onMessage, onState }) {
       const reps = burst ? 1 + Math.floor(Math.random() * 3) : 1;
       text = Array(reps).fill(name).join(" ");
       emotes = Array(reps).fill({ id, name });
+    } else if (Math.random() < 0.04) {
+      text = pick(["!uptime", "!discord", "!socials", "!followage", "!song", "!discord"]);
     } else {
       text = Array.from({ length: 1 + Math.floor(Math.random() * 6) }, () => pick(WORDS)).join(" ");
     }
-    onMessage({ t: now, user: u.user, name: u.name, color: u.color, text, emotes, first: !u.seen && Math.random() < 0.05 });
+    onMessage({ channel, t: now, user: u.user, name: u.name, color: u.color, text, emotes, first: !u.seen && Math.random() < 0.05 });
     u.seen = true;
     timer = setTimeout(send, burst ? 20 + Math.random() * 60 : 150 + Math.random() * 500);
   };

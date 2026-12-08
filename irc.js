@@ -51,6 +51,7 @@ export function toMessage(p, now = Date.now()) {
   const user = p.tags.login || p.prefix.split("!")[0];
   const text = p.trailing ?? "";
   return {
+    channel: (p.params[0] ?? "").replace(/^#/, ""),
     t: Number(p.tags["tmi-sent-ts"]) || now,
     user,
     name: p.tags["display-name"] || user,
@@ -61,51 +62,74 @@ export function toMessage(p, now = Date.now()) {
   };
 }
 
-export function connect(channel, { onMessage, onState }) {
-  channel = channel.toLowerCase().replace(/^#/, "");
+export function connect({ onMessage, onState }) {
+  const channels = new Set();
+  const timers = new Map();
   let ws;
   let closed = false;
   let retry = 0;
-  let joinTimer;
+
+  const send = (line) => ws?.readyState === 1 && ws.send(line);
+  const watchJoin = (ch) => {
+    clearTimeout(timers.get(ch));
+    timers.set(ch, setTimeout(() => onState(ch, "nochannel"), 6000));
+  };
+  const joinAll = () => {
+    for (const ch of channels) {
+      onState(ch, "connecting");
+      send(`JOIN #${ch}`);
+      watchJoin(ch);
+    }
+  };
 
   const open = () => {
-    onState("connecting");
     ws = new WebSocket(URL);
     ws.onopen = () => {
       retry = 0;
       ws.send("CAP REQ :twitch.tv/tags twitch.tv/commands");
       ws.send("PASS SCHMOOPIIE");
       ws.send(`NICK justinfan${Math.floor(10000 + Math.random() * 89999)}`);
-      ws.send(`JOIN #${channel}`);
-      joinTimer = setTimeout(() => onState("nochannel"), 6000);
+      joinAll();
     };
     ws.onmessage = (e) => {
       for (const line of e.data.split("\r\n")) {
         if (!line) continue;
         const p = parseLine(line);
+        const ch = (p.params[0] ?? "").replace(/^#/, "");
         if (p.command === "PING") ws.send(`PONG :${p.trailing ?? "tmi.twitch.tv"}`);
-        else if (p.command === "ROOMSTATE") { clearTimeout(joinTimer); onState("live"); }
+        else if (p.command === "ROOMSTATE" && channels.has(ch)) { clearTimeout(timers.get(ch)); onState(ch, "live"); }
         else if (p.command === "RECONNECT") ws.close();
-        else if (p.command === "NOTICE" && /suspended|banned|does not exist/i.test(p.tags["msg-id"] + (p.trailing ?? ""))) {
-          clearTimeout(joinTimer); onState("nochannel");
+        else if (p.command === "NOTICE" && channels.has(ch) && /suspended|banned|does not exist/i.test(p.tags["msg-id"] + (p.trailing ?? ""))) {
+          clearTimeout(timers.get(ch)); onState(ch, "nochannel");
         } else {
           const m = toMessage(p);
-          if (m) onMessage(m);
+          if (m && channels.has(m.channel)) onMessage(m);
         }
       }
     };
     ws.onclose = () => {
-      clearTimeout(joinTimer);
       if (closed) return;
-      onState("reconnecting");
+      for (const ch of channels) onState(ch, "reconnecting");
       setTimeout(open, Math.min(30000, 1000 * 2 ** retry++));
     };
   };
   open();
+
   return {
+    join(ch) {
+      if (channels.has(ch)) return;
+      channels.add(ch);
+      onState(ch, "connecting");
+      if (send(`JOIN #${ch}`) !== false) watchJoin(ch);
+    },
+    part(ch) {
+      channels.delete(ch);
+      clearTimeout(timers.get(ch));
+      send(`PART #${ch}`);
+    },
     close() {
       closed = true;
-      clearTimeout(joinTimer);
+      for (const t of timers.values()) clearTimeout(t);
       ws?.close();
     },
   };

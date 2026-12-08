@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>chat pulse: live Twitch chat analytics</title>
-<meta name="description" content="Watch any Twitch chat live: messages per minute, active chatters, how long people stay, emote bursts. Runs in your browser, no login.">
+<meta name="description" content="Track Twitch chats live: retention, messages, chatters, commands and every viewer's messages. Runs in your browser, no login.">
 <meta name="theme-color" content="#0b0b10">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,61 +13,84 @@
 </head>
 <body>
 <div class="grain" aria-hidden="true"></div>
-<main class="wrap">
-  <header class="head">
-    <p class="eyebrow">Twitch · live · in your browser</p>
-    <h1>chat <span class="grad">pulse</span></h1>
-    <p class="lede">Type a channel and watch its chat breathe: how fast it moves, who's talking, how long they stick around, and what the room is spamming right now.</p>
-    <form id="join" class="join">
-      <input id="channel" placeholder="channel name or twitch.tv link" autocomplete="off" spellcheck="false" aria-label="Twitch channel">
-      <button class="cta" type="submit">Watch chat</button>
-      <button id="sample" class="chip" type="button">Try sample chat</button>
-    </form>
-  </header>
+<div class="layout">
+  <main class="main">
+    <section id="empty" class="empty-state">
+      <p class="eyebrow">Twitch · live · in your browser</p>
+      <h1>chat <span class="grad">pulse</span></h1>
+      <p class="lede">Add a few streamers and watch their chats: who's talking, how long they stay, what they spam and every message they send.</p>
+      <button id="sample" class="chip" type="button">Try a sample chat</button>
+    </section>
 
-  <section id="dash" class="dash" hidden>
-    <div class="bar-top">
-      <a id="channel-name" class="channel" target="_blank" rel="noopener"></a>
-      <span id="state" class="state"></span>
-      <span id="elapsed" class="muted"></span>
-    </div>
+    <section id="channel" class="channel" hidden>
+      <header class="ch-head">
+        <span id="ch-state" class="state"></span>
+        <h1 id="ch-name" class="ch-name"></h1>
+        <a id="ch-watch" class="watch" target="_blank" rel="noopener" aria-label="Watch on Twitch">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>
+        </a>
+        <span id="ch-elapsed" class="muted"></span>
+      </header>
 
-    <dl class="stats">
-      <div class="stat big"><dt>messages / min</dt><dd id="perMin">0</dd></div>
-      <div class="stat"><dt>chatters seen</dt><dd id="unique">0</dd></div>
-      <div class="stat"><dt>active, last 5 min</dt><dd id="active">0</dd></div>
-      <div class="stat"><dt>new, last minute</dt><dd id="fresh">0</dd></div>
-      <div class="stat"><dt>median stay</dt><dd id="stay">–</dd></div>
-      <div class="stat"><dt>first-time chatters</dt><dd id="firstTimers">0</dd></div>
-      <div class="stat"><dt>messages total</dt><dd id="total">0</dd></div>
-    </dl>
+      <div id="player" class="player"></div>
 
-    <div class="card timeline-card">
-      <h2 class="eyebrow">Last 10 minutes · gold bars are spikes</h2>
-      <div class="timeline-wrap">
+      <dl class="kpis">
+        <div class="kpi"><dt>Median retention</dt><dd id="k-stay">–</dd></div>
+        <div class="kpi"><dt>Messages</dt><dd id="k-total">0</dd></div>
+        <div class="kpi"><dt>Chatters</dt><dd id="k-unique">0</dd></div>
+        <div class="kpi"><dt>Messages / min</dt><dd id="k-rate">0</dd></div>
+        <div class="kpi"><dt>Chat mood</dt><dd id="k-mood">–</dd></div>
+        <div class="kpi"><dt>Tracked</dt><dd id="k-tracked">–</dd></div>
+      </dl>
+
+      <div class="strip">
         <canvas id="timeline"></canvas>
         <div id="spikes" class="spikes"></div>
       </div>
-    </div>
 
-    <div class="grid">
-      <div class="card">
-        <h2 class="eyebrow">Top chatters · messages · here for</h2>
-        <ol id="leaders" class="rows"></ol>
-      </div>
-      <div class="card">
-        <h2 class="eyebrow">Emotes · last minute</h2>
-        <ol id="emotes" class="rows emotes"></ol>
-      </div>
-      <div class="card feed-card">
-        <h2 class="eyebrow">Chat</h2>
-        <ul id="feed" class="feed"></ul>
-      </div>
-    </div>
-  </section>
+      <section id="commands-sec" class="block" hidden>
+        <h2>Commands from chat</h2>
+        <div id="commands" class="chips"></div>
+      </section>
 
-  <footer class="foot">Reads chat anonymously straight from Twitch. Nothing is stored or sent anywhere else.</footer>
-</main>
+      <section class="block">
+        <h2>Viewers of <span id="ch-name-2"></span> <span id="v-count" class="muted"></span></h2>
+        <input id="v-search" class="search small" placeholder="Find a viewer…" autocomplete="off" spellcheck="false">
+        <div id="viewers" class="chips viewers"></div>
+      </section>
+
+      <section id="viewer" class="block viewer" hidden>
+        <div class="viewer-head">
+          <h2 id="vw-name"></h2>
+          <button id="vw-close" class="chip small" type="button">Close</button>
+        </div>
+        <dl class="kpis">
+          <div class="kpi"><dt>Messages sent</dt><dd id="vw-count">0</dd></div>
+          <div class="kpi"><dt>Retention</dt><dd id="vw-stay">–</dd></div>
+          <div class="kpi"><dt>First message</dt><dd id="vw-first">–</dd></div>
+        </dl>
+        <table class="messages">
+          <thead><tr><th>Message</th><th>Time</th></tr></thead>
+          <tbody id="vw-messages"></tbody>
+        </table>
+      </section>
+    </section>
+  </main>
+
+  <aside class="sidebar">
+    <div class="side-head">
+      <svg class="twitch" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.3 3 3 6.4v13.4h4.6V22h2.6l2.4-2.2h3.7L21 15V3zm15.1 11.2-2.9 2.9h-4.6l-2.4 2.4v-2.4H5.6V4.6h13.8zM16.2 7.9h-1.7v4.7h1.7zm-4.6 0H9.9v4.7h1.7z" fill="currentColor"/></svg>
+      <h2>Streamers</h2>
+    </div>
+    <form id="add" class="add">
+      <input id="add-input" class="search" placeholder="Add a channel…" autocomplete="off" spellcheck="false" aria-label="Add a Twitch channel">
+      <button class="add-btn" type="submit" aria-label="Add">+</button>
+    </form>
+    <input id="s-search" class="search small" placeholder="Search…" autocomplete="off" spellcheck="false" hidden>
+    <ul id="streamers" class="streamers"></ul>
+    <p class="side-foot">Reads chat anonymously straight from Twitch. Nothing is stored or sent anywhere else.</p>
+  </aside>
+</div>
 <script type="module" src="app.js"></script>
 </body>
 </html>
